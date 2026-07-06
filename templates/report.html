@@ -1,0 +1,223 @@
+{% extends "base.html" %}
+
+{% block title %}Monthly Report - Expenza{% endblock %}
+{% block page_title %}Monthly Report{% endblock %}
+
+{% block content %}
+<div style="display: flex; gap: 15px; margin-bottom: 25px; align-items: center;">
+    <select id="monthSelect" class="form-control" style="width: 200px;">
+        <!-- Populated by JS -->
+    </select>
+    <select id="yearSelect" class="form-control" style="width: 150px;">
+        <!-- Populated by JS -->
+    </select>
+    <button id="loadReportBtn" class="btn btn-primary">Generate Report</button>
+</div>
+
+<div class="dashboard-grid">
+    <!-- Left Column: Summary & Insights -->
+    <div style="display: flex; flex-direction: column; gap: 20px;">
+        <div class="glass-card" style="text-align: center; padding: 2.5rem 1.5rem;">
+            <h3 style="color: var(--text-secondary); font-size: 1.1rem; font-weight: 500; margin-bottom: 10px;">Total Monthly Expenses</h3>
+            <div id="totalAmount" style="font-size: 3rem; font-weight: 700; color: var(--accent-primary); letter-spacing: -1px;">$0.00</div>
+            <div id="avgDaily" style="color: var(--text-secondary); font-size: 0.9rem; margin-top: 10px;">Average: $0.00 / day</div>
+        </div>
+        
+        <div class="glass-card">
+            <h3 style="margin-bottom: 15px; display: flex; align-items: center; gap: 8px;">
+                <i class="fa-solid fa-lightbulb" style="color: var(--warning);"></i> 
+                Decision Support Insights
+            </h3>
+            <ul id="insightsList" style="list-style-position: inside; color: var(--text-primary); line-height: 1.6;">
+                <li>Generate a report to see insights.</li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- Right Column: Chart & Table -->
+    <div class="glass-card">
+        <h3 style="margin-bottom: 20px;">Expense Distribution</h3>
+        <div style="height: 300px; display: flex; justify-content: center; align-items: center; position: relative;">
+            <canvas id="expenseChart"></canvas>
+            <div id="noDataMessage" style="position: absolute; color: var(--text-secondary); display: none;">No expenses recorded for this month.</div>
+        </div>
+        
+        <div class="table-container" style="margin-top: 30px;">
+            <table id="categoryTable">
+                <thead>
+                    <tr>
+                        <th>Category</th>
+                        <th style="text-align: right;">Amount</th>
+                        <th style="text-align: right;">% of Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <!-- Populated by JS -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let chartInstance = null;
+
+document.addEventListener('DOMContentLoaded', () => {
+    
+    const monthSelect = document.getElementById('monthSelect');
+    const yearSelect = document.getElementById('yearSelect');
+    const now = new Date();
+    
+    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    
+    months.forEach((month, index) => {
+        const option = document.createElement('option');
+        option.value = index + 1;
+        option.textContent = month;
+        if (index === now.getMonth()) option.selected = true;
+        monthSelect.appendChild(option);
+    });
+
+    const currentYear = now.getFullYear();
+    for (let i = currentYear - 5; i <= currentYear + 1; i++) {
+        const option = document.createElement('option');
+        option.value = i;
+        option.textContent = i;
+        if (i === currentYear) option.selected = true;
+        yearSelect.appendChild(option);
+    }
+
+    
+    loadReport();
+
+    document.getElementById('loadReportBtn').addEventListener('click', loadReport);
+});
+
+async function loadReport() {
+    const month = document.getElementById('monthSelect').value;
+    const year = document.getElementById('yearSelect').value;
+    
+    try {
+        const response = await fetch(`/api/report?year=${year}&month=${month}`);
+        const data = await response.json();
+        
+        updateDashboard(data);
+    } catch (error) {
+        showToast('Failed to load report', 'error');
+    }
+}
+
+function updateDashboard(data) {
+    const summary = data.summary;
+    
+    
+    document.getElementById('totalAmount').textContent = formatCurrency(summary.total);
+    document.getElementById('avgDaily').textContent = `Average: ${formatCurrency(summary.average_daily)} / active day`;
+    
+    
+    const insightsList = document.getElementById('insightsList');
+    insightsList.innerHTML = '';
+    data.insights.forEach(insight => {
+        const li = document.createElement('li');
+        li.textContent = insight;
+        insightsList.appendChild(li);
+    });
+
+    
+    const tbody = document.querySelector('#categoryTable tbody');
+    tbody.innerHTML = '';
+    const chartCanvas = document.getElementById('expenseChart');
+    const noDataMessage = document.getElementById('noDataMessage');
+
+    if (summary.total === 0) {
+        chartCanvas.style.display = 'none';
+        noDataMessage.style.display = 'block';
+        if (chartInstance) { chartInstance.destroy(); }
+        tbody.innerHTML = '<tr><td colspan="3" style="text-align: center; color: var(--text-secondary);">No data for this month.</td></tr>';
+        return;
+    }
+
+    chartCanvas.style.display = 'block';
+    noDataMessage.style.display = 'none';
+
+    const labels = [];
+    const chartData = [];
+    const colors = [
+        '#58a6ff', '#2ea043', '#f85149', '#d29922', '#8957e5', '#ff7b72'
+    ];
+
+    summary.categories.forEach((cat, index) => {
+        labels.push(cat.category);
+        chartData.push(cat.total);
+        
+        const percent = ((cat.total / summary.total) * 100).toFixed(1);
+        
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td>
+                <span style="display: inline-block; width: 12px; height: 12px; border-radius: 50%; background-color: ${colors[index % colors.length]}; margin-right: 8px;"></span>
+                ${cat.category}
+            </td>
+            <td style="text-align: right; font-weight: 500;">${formatCurrency(cat.total)}</td>
+            <td style="text-align: right; color: var(--text-secondary);">${percent}%</td>
+        `;
+        tbody.appendChild(tr);
+    });
+
+    
+    if (chartInstance) {
+        chartInstance.destroy();
+    }
+
+    
+    Chart.defaults.color = '#8b949e';
+    Chart.defaults.font.family = "'Inter', sans-serif";
+
+    chartInstance = new Chart(chartCanvas, {
+        type: 'doughnut',
+        data: {
+            labels: labels,
+            datasets: [{
+                data: chartData,
+                backgroundColor: colors,
+                borderWidth: 0,
+                hoverOffset: 4
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    position: 'right',
+                    labels: {
+                        color: '#f0f6fc',
+                        padding: 20,
+                        font: { size: 12 }
+                    }
+                },
+                tooltip: {
+                    backgroundColor: 'rgba(22, 27, 34, 0.9)',
+                    titleColor: '#f0f6fc',
+                    bodyColor: '#f0f6fc',
+                    borderColor: 'rgba(255,255,255,0.1)',
+                    borderWidth: 1,
+                    padding: 10,
+                    callbacks: {
+                        label: function(context) {
+                            let label = context.label || '';
+                            if (label) { label += ': '; }
+                            if (context.raw !== null) { label += formatCurrency(context.raw); }
+                            return label;
+                        }
+                    }
+                }
+            },
+            cutout: '70%'
+        }
+    });
+}
+</script>
+{% endblock %}

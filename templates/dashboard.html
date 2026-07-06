@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - Expenza{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="dashboard-grid">
+    <div class="glass-card add-expense-card">
+        <h3><i class="fa-solid fa-plus-circle" style="color: var(--accent-primary); margin-right: 8px;"></i> Quick Add</h3>
+        <p style="color: var(--text-secondary); margin-bottom: 20px; font-size: 0.9em;">Record a new expense.</p>
+        
+        <form id="addExpenseForm">
+            <div class="form-group">
+                <label for="date">Date</label>
+                <input type="date" id="date" name="date" class="form-control" required>
+            </div>
+            
+            <div class="form-group">
+                <label for="amount">Amount ($)</label>
+                <input type="number" id="amount" name="amount" class="form-control" step="0.01" min="0.01" placeholder="0.00" required>
+            </div>
+            
+            <div class="form-group">
+                <label for="category">Category</label>
+                <select id="category" name="category" class="form-control" required>
+                    <option value="" disabled selected>Select category...</option>
+                    {% for cat in categories %}
+                    <option value="{{ cat }}">{{ cat }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            
+            <div class="form-group">
+                <label for="description">Description (Optional)</label>
+                <input type="text" id="description" name="description" class="form-control" placeholder="What was it for?">
+            </div>
+            
+            <button type="submit" class="btn btn-primary" style="width: 100%;">
+                <i class="fa-solid fa-check"></i> Save Expense
+            </button>
+        </form>
+    </div>
+
+    <div class="glass-card recent-expenses-wrapper">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+            <h3><i class="fa-solid fa-clock-rotate-left" style="color: var(--accent-primary); margin-right: 8px;"></i> Recent Expenses</h3>
+            <a href="{{ url_for('view_expenses') }}" style="color: var(--accent-primary); text-decoration: none; font-size: 0.9rem;">View All →</a>
+        </div>
+        
+        <div class="table-container">
+            <table id="recentExpensesTable">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Description</th>
+                        <th>Category</th>
+                        <th style="text-align: right;">Amount</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <!-- Populated by JS -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    
+    document.getElementById('date').valueAsDate = new Date();
+    
+    
+    loadRecentExpenses();
+
+    
+    document.getElementById('addExpenseForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        
+        const formData = {
+            date: document.getElementById('date').value,
+            amount: parseFloat(document.getElementById('amount').value),
+            category: document.getElementById('category').value,
+            description: document.getElementById('description').value
+        };
+
+        try {
+            const response = await fetch('/api/expenses', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(formData)
+            });
+            
+            const result = await response.json();
+            
+            if (response.ok) {
+                showToast('Expense added successfully!', 'success');
+                
+                document.getElementById('amount').value = '';
+                document.getElementById('description').value = '';
+                loadRecentExpenses();
+            } else {
+                showToast(result.error || 'Failed to add expense', 'error');
+            }
+        } catch (error) {
+            showToast('Network error occurred.', 'error');
+        }
+    });
+});
+
+async function loadRecentExpenses() {
+    try {
+        const response = await fetch('/api/expenses?sort=date&order=DESC');
+        const data = await response.json();
+        
+        const tbody = document.querySelector('#recentExpensesTable tbody');
+        tbody.innerHTML = '';
+        
+        
+        const recent = data.slice(0, 5);
+        
+        if (recent.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; color: var(--text-secondary);">No expenses recorded yet.</td></tr>';
+            return;
+        }
+
+        recent.forEach(exp => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${exp.date}</td>
+                <td>${exp.description || '-'}</td>
+                <td><span class="badge category-badge">${exp.category}</span></td>
+                <td style="text-align: right; font-weight: 500;">$${exp.amount.toFixed(2)}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+    } catch (error) {
+        console.error('Failed to load expenses', error);
+    }
+}
+</script>
+{% endblock %}
